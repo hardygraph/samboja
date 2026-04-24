@@ -6,23 +6,337 @@
         <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
         <meta name="mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="description" content="Peta Titik Kontrol Samboja - BM dan CP Survey">
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
         <link rel="stylesheet" href="css/leaflet.css">
         <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
         <link rel="stylesheet" href="css/qgis2web.css">
         <link rel="stylesheet" href="css/fontawesome-all.min.css">
         <link rel="stylesheet" href="css/leaflet.photon.css">
+        <title>Peta Titik Kontrol Samboja</title>
         <style>
         html, body, #map {
             width: 100%;
             height: 100%;
             padding: 0;
             margin: 0;
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* ===== MODAL OVERLAY ===== */
+        #feature-modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: rgba(5, 10, 20, 0.75);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            animation: fadeIn 0.25s ease;
+        }
+        #feature-modal-overlay.active {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to   { opacity: 1; }
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(40px) scale(0.97); }
+            to   { opacity: 1; transform: translateY(0)   scale(1);    }
+        }
+
+        /* ===== MODAL CARD ===== */
+        #feature-modal {
+            position: relative;
+            width: min(720px, 94vw);
+            max-height: 92vh;
+            border-radius: 20px;
+            /* KUNCI: overflow scroll di sini, bukan hidden */
+            overflow-y: auto;
+            overflow-x: hidden;
+            background: #0f1623;
+            box-shadow:
+                0 32px 80px rgba(0,0,0,0.6),
+                0 0 0 1px rgba(255,255,255,0.08);
+            animation: slideUp 0.35s cubic-bezier(0.34,1.56,0.64,1);
+            display: flex;
+            flex-direction: column;
+            /* scrollbar tipis gelap */
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255,255,255,0.15) transparent;
+        }
+        #feature-modal::-webkit-scrollbar { width: 4px; }
+        #feature-modal::-webkit-scrollbar-track { background: transparent; }
+        #feature-modal::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.15);
+            border-radius: 4px;
+        }
+
+        /* ===== IMAGE SECTION ===== */
+        #modal-image-wrap {
+            position: relative;
+            width: 100%;
+            /* tinggi max 55% viewport agar keterangan tetap kelihatan */
+            max-height: 55vh;
+            min-height: 200px;
+            overflow: hidden;
+            flex-shrink: 0;
+            background: #070d18;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #modal-image-wrap img {
+            /* contain = gambar penuh tampil, tidak dipotong */
+            width: 100%;
+            height: 100%;
+            max-height: 55vh;
+            object-fit: contain;
+            display: block;
+            transition: transform 0.5s ease;
+        }
+        #modal-image-wrap:hover img {
+            transform: scale(1.03);
+        }
+        /* gradient tipis di bawah gambar menuju background card */
+        #modal-image-wrap::after {
+            content: '';
+            position: absolute;
+            bottom: 0; left: 0; right: 0;
+            height: 60px;
+            background: linear-gradient(to bottom, transparent, #0f1623);
+            pointer-events: none;
+        }
+        /* no-image placeholder */
+        #modal-image-wrap.no-img {
+            min-height: 120px;
+            max-height: 120px;
+            background: linear-gradient(135deg, #1a2540, #0d1525);
+        }
+        #modal-image-wrap.no-img::after { display:none; }
+        #modal-no-img-icon {
+            font-size: 64px;
+            opacity: 0.18;
+        }
+
+        /* ===== BADGE (KODE) FLOATING ===== */
+        #modal-badge {
+            position: absolute;
+            top: 16px;
+            left: 16px;
+            padding: 6px 14px;
+            border-radius: 50px;
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            z-index: 2;
+            color: #fff;
+            background: rgba(255,255,255,0.15);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.25);
+            box-shadow: 0 2px 12px rgba(0,0,0,0.3);
+        }
+        #modal-badge.bm-type {
+            background: linear-gradient(135deg, rgba(251,146,60,0.85), rgba(239,68,68,0.85));
+            border-color: rgba(251,146,60,0.4);
+        }
+        #modal-badge.cp-type {
+            background: linear-gradient(135deg, rgba(56,189,248,0.85), rgba(99,102,241,0.85));
+            border-color: rgba(99,102,241,0.4);
+        }
+
+        /* ===== CLOSE BUTTON ===== */
+        #modal-close {
+            position: absolute;
+            top: 14px;
+            right: 14px;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border: none;
+            cursor: pointer;
+            background: rgba(15,22,35,0.7);
+            backdrop-filter: blur(8px);
+            color: rgba(255,255,255,0.8);
+            font-size: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            transition: background 0.2s, transform 0.2s;
+            line-height: 1;
+        }
+        #modal-close:hover {
+            background: rgba(239,68,68,0.75);
+            color: #fff;
+            transform: rotate(90deg) scale(1.1);
+        }
+
+        /* ===== CONTENT SECTION ===== */
+        #modal-body {
+            padding: 24px 28px 32px;
+        }
+
+        #modal-title {
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 26px;
+            font-weight: 700;
+            color: #f1f5f9;
+            margin: 0 0 6px;
+            letter-spacing: -0.02em;
+        }
+        #modal-subtitle {
+            font-size: 13px;
+            color: rgba(148,163,184,0.8);
+            margin: 0 0 24px;
+            letter-spacing: 0.02em;
+        }
+
+        /* ===== STAT CARDS ===== */
+        .modal-stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 12px;
+            padding: 14px 12px;
+            text-align: center;
+            transition: background 0.2s, border-color 0.2s, transform 0.2s;
+        }
+        .stat-card:hover {
+            background: rgba(255,255,255,0.08);
+            border-color: rgba(99,102,241,0.4);
+            transform: translateY(-2px);
+        }
+        .stat-label {
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: rgba(148,163,184,0.6);
+            margin-bottom: 6px;
+        }
+        .stat-value {
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 17px;
+            font-weight: 600;
+            color: #e2e8f0;
+        }
+        .stat-unit {
+            font-size: 11px;
+            color: rgba(148,163,184,0.5);
+            margin-top: 2px;
+        }
+
+        /* stat icon accent */
+        .stat-icon {
+            font-size: 18px;
+            margin-bottom: 6px;
+            display: block;
+        }
+        .stat-card:nth-child(1) .stat-icon { color: #f59e0b; }
+        .stat-card:nth-child(2) .stat-icon { color: #38bdf8; }
+        .stat-card:nth-child(3) .stat-icon { color: #34d399; }
+
+        /* ===== DIVIDER ===== */
+        .modal-divider {
+            height: 1px;
+            background: linear-gradient(to right, transparent, rgba(255,255,255,0.1), transparent);
+            margin: 20px 0;
+        }
+
+        /* ===== TYPE PILL ===== */
+        .type-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .type-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 12px;
+            border-radius: 50px;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+        }
+        .type-pill.bm {
+            background: rgba(251,146,60,0.15);
+            color: #fb923c;
+            border: 1px solid rgba(251,146,60,0.3);
+        }
+        .type-pill.cp {
+            background: rgba(56,189,248,0.15);
+            color: #38bdf8;
+            border: 1px solid rgba(56,189,248,0.3);
+        }
+        .type-desc {
+            font-size: 12px;
+            color: rgba(148,163,184,0.6);
         }
         </style>
-        <title></title>
     </head>
     <body>
-        <div id="map">
+        <div id="map"></div>
+
+        <!-- ===== MODAL MARKUP ===== -->
+        <div id="feature-modal-overlay">
+            <div id="feature-modal">
+                <!-- Close -->
+                <button id="modal-close" aria-label="Tutup modal">&#x2715;</button>
+
+                <!-- Image -->
+                <div id="modal-image-wrap">
+                    <span id="modal-badge"></span>
+                    <img id="modal-img" src="" alt="Foto titik kontrol">
+                </div>
+
+                <!-- Body -->
+                <div id="modal-body">
+                    <h2 id="modal-title"></h2>
+                    <p id="modal-subtitle">Titik Kontrol &bull; Samboja, Kalimantan Timur</p>
+
+                    <div class="modal-stats">
+                        <div class="stat-card">
+                            <span class="stat-icon">&#11835;</span>
+                            <div class="stat-label">Easting (X)</div>
+                            <div class="stat-value" id="stat-x">—</div>
+                            <div class="stat-unit">meter</div>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-icon">&#11835;</span>
+                            <div class="stat-label">Northing (Y)</div>
+                            <div class="stat-value" id="stat-y">—</div>
+                            <div class="stat-unit">meter</div>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-icon">&#11835;</span>
+                            <div class="stat-label">Elevasi (Z)</div>
+                            <div class="stat-value" id="stat-z">—</div>
+                            <div class="stat-unit">mdpl</div>
+                        </div>
+                    </div>
+
+                    <div class="modal-divider"></div>
+
+                    <div class="type-row">
+                        <span class="type-pill" id="modal-type-pill"></span>
+                        <span class="type-desc" id="modal-type-desc"></span>
+                    </div>
+                </div>
+            </div>
         </div>
         <script src="js/qgis2web_expressions.js"></script>
         <script src="js/leaflet.js"></script>
@@ -124,27 +438,87 @@
         });
         layer_GoogleSatellite_0;
         map.addLayer(layer_GoogleSatellite_0);
+        /* ===== IMAGE MAP: KODE -> file gambar ===== */
+        var imageMap = {
+            'BM-01': 'images/BM 1.jpg',
+            'BM-02': 'images/BM 2.jpg',
+            'CP-01': 'images/CP 1.jpg',
+            'CP-02': 'images/CP 2.jpg',
+            'CP-03': 'images/CP 3.jpg',
+            'CP-04': 'images/CP 4.jpg',
+            'CP-05': 'images/CP 5.jpg'
+        };
+
+        /* ===== MODAL LOGIC ===== */
+        var modalOverlay = document.getElementById('feature-modal-overlay');
+        var modalImg     = document.getElementById('modal-img');
+        var modalImgWrap = document.getElementById('modal-image-wrap');
+        var modalBadge   = document.getElementById('modal-badge');
+        var modalTitle   = document.getElementById('modal-title');
+        var statX        = document.getElementById('stat-x');
+        var statY        = document.getElementById('stat-y');
+        var statZ        = document.getElementById('stat-z');
+        var typePill     = document.getElementById('modal-type-pill');
+        var typeDesc     = document.getElementById('modal-type-desc');
+
+        function openFeatureModal(props) {
+            var kode  = props['KODE'] || '—';
+            var x     = props['X']    !== null ? Number(props['X']).toFixed(3) : '—';
+            var y     = props['Y']    !== null ? Number(props['Y']).toFixed(3) : '—';
+            var z     = props['Z']    !== null ? Number(props['Z']).toFixed(3) : '—';
+            var isBM  = kode.startsWith('BM');
+
+            /* title & badge */
+            modalTitle.textContent = kode;
+            modalBadge.textContent = kode;
+            modalBadge.className   = isBM ? 'bm-type' : 'cp-type';
+
+            /* stat cards */
+            statX.textContent = x;
+            statY.textContent = y;
+            statZ.textContent = z;
+
+            /* type pill */
+            typePill.textContent  = isBM ? '📍 Bench Mark' : '🎯 Control Point';
+            typePill.className    = 'type-pill ' + (isBM ? 'bm' : 'cp');
+            typeDesc.textContent  = isBM
+                ? 'Titik acuan ketinggian tetap yang dipasang permanen'
+                : 'Titik kontrol horizontal untuk keperluan survei';
+
+            /* image */
+            var imgSrc = imageMap[kode];
+            if (imgSrc) {
+                modalImgWrap.classList.remove('no-img');
+                modalImg.style.display = 'block';
+                modalImg.src = imgSrc;
+                modalImg.alt = 'Foto titik kontrol ' + kode;
+            } else {
+                modalImgWrap.classList.add('no-img');
+                modalImg.style.display = 'none';
+            }
+
+            modalOverlay.classList.add('active');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeFeatureModal() {
+            modalOverlay.classList.remove('active');
+            document.body.style.overflow = '';
+        }
+
+        document.getElementById('modal-close').addEventListener('click', closeFeatureModal);
+        modalOverlay.addEventListener('click', function(e) {
+            if (e.target === modalOverlay) closeFeatureModal();
+        });
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closeFeatureModal();
+        });
+
+        /* ===== BIND MODAL TO EACH LAYER ===== */
         function pop_samboja_1(feature, layer) {
-            var popupContent = '<table>\
-                    <tr>\
-                        <th scope="row">KODE</th>\
-                        <td>' + (feature.properties['KODE'] !== null ? autolinker.link(String(feature.properties['KODE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
-                    </tr>\
-                    <tr>\
-                        <td colspan="2">' + (feature.properties['Y'] !== null ? autolinker.link(String(feature.properties['Y']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
-                    </tr>\
-                    <tr>\
-                        <td colspan="2">' + (feature.properties['X'] !== null ? autolinker.link(String(feature.properties['X']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
-                    </tr>\
-                    <tr>\
-                        <td colspan="2">' + (feature.properties['Z'] !== null ? autolinker.link(String(feature.properties['Z']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
-                    </tr>\
-                </table>';
-            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
-			layer.on('popupopen', function(e) {
-				addClassToPopupIfMedia(content, e.popup);
-			});
-			layer.bindPopup(content, { maxHeight: 400 });
+            layer.on('click', function() {
+                openFeatureModal(feature.properties);
+            });
         }
 
         function style_samboja_1_0() {
